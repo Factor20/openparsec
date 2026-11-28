@@ -62,6 +62,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private var gpuCount = 0
 	private var shown: CFTimeInterval = 0
 	private var shownCount = 0
+	private var collectStats = SettingsHandler.showRenderStats
 
 	init?(_ device: MTLDevice, _ updateImage: @escaping () -> Void) {
 		guard let queue = device.makeCommandQueue() else { return nil }
@@ -194,21 +195,25 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		}
 		enc.endEncoding()
 		#if !targetEnvironment(simulator)
-		let arrivedAt = lastArrival > lastShownArrival ? lastArrival : 0
+		let arrivedAt = collectStats && lastArrival > lastShownArrival ? lastArrival : 0
 		lastShownArrival = lastArrival
-		drawable.addPresentedHandler { [weak self] d in
-			let at = d.presentedTime
-			guard at > 0, arrivedAt > 0 else { return }
-			DispatchQueue.main.async {
-				self?.shown += at - arrivedAt
-				self?.shownCount += 1
+		if arrivedAt > 0 {
+			drawable.addPresentedHandler { [weak self] d in
+				let at = d.presentedTime
+				guard at > 0 else { return }
+				DispatchQueue.main.async {
+					self?.shown += at - arrivedAt
+					self?.shownCount += 1
+				}
 			}
 		}
 		#endif
 		cb.present(drawable)
 		let sem = inFlight
+		let collect = collectStats
 		cb.addCompletedHandler { [weak self] cb in
 			sem.signal()
+			guard collect else { return }
 			let spent = cb.gpuEndTime - cb.gpuStartTime
 			DispatchQueue.main.async {
 				self?.gpu += spent
@@ -229,10 +234,11 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		guard elapsed >= 1 else { return }
 		if elapsed <= 2 {
 			CParsec.drawRate = Double(drawnFrames) / elapsed
-			CParsec.renderStats = statsLine(elapsed)
+			CParsec.renderStats = collectStats ? statsLine(elapsed) : ""
 		}
 		drawnFrames = 0
 		lastRateSample = now
+		collectStats = SettingsHandler.showRenderStats
 		ticks = 0
 		arrivals = 0
 		arrivalGaps.removeAll()
