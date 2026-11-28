@@ -51,6 +51,17 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private var lastRateSample = CACurrentMediaTime()
 	private var lastDrawAt: CFTimeInterval = 0
 	private var drawIntervals: [CFTimeInterval] = []
+	private var ticks = 0
+	private var arrivals = 0
+	private var lastArrival: CFTimeInterval = 0
+	private var lastShownArrival: CFTimeInterval = 0
+	private var arrivalGaps: [CFTimeInterval] = []
+	private var waited: CFTimeInterval = 0
+	private var uploading: CFTimeInterval = 0
+	private var gpu: CFTimeInterval = 0
+	private var gpuCount = 0
+	private var shown: CFTimeInterval = 0
+	private var shownCount = 0
 
 	init?(_ device: MTLDevice, _ updateImage: @escaping () -> Void) {
 		guard let queue = device.makeCommandQueue() else { return nil }
@@ -81,6 +92,8 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		planes = [nil, nil, nil]
 		current = -1
 		needsPresent = true
+		lastArrival = 0
+		lastShownArrival = 0
 		lastDrawAt = 0
 		drawIntervals.removeAll()
 	}
@@ -97,8 +110,13 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 			planes[slot] = makePlanes(w, h)
 		}
 		guard let p = planes[slot] else { return }
+		let started = CACurrentMediaTime()
+		if lastArrival > 0 { arrivalGaps.append(started - lastArrival) }
+		lastArrival = started
 		p.y.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: image, bytesPerRow: stride)
 		p.c.replace(region: MTLRegionMake2D(0, 0, (w + 1) / 2, (h + 1) / 2), mipmapLevel: 0, withBytes: image + stride * rows, bytesPerRow: stride)
+		uploading += CACurrentMediaTime() - started
+		arrivals += 1
 		current = slot
 		needsPresent = true
 		frameSize = CGSize(width: w, height: h)
@@ -138,6 +156,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 			}
 		}
 		lastDrawAt = tickAt
+		ticks += 1
 		var fps = view.preferredFramesPerSecond > 0 ? view.preferredFramesPerSecond : 60
 		if drawIntervals.count == 32, let tick = drawIntervals.min(), tick > 0 {
 			fps = max(Int((1 / tick).rounded()), 30)
@@ -145,7 +164,10 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		let timeout = UInt32(max(1000 / fps, 8))
 
 		inFlight.wait()
+		let pollStart = CACurrentMediaTime()
+		let uploadedBefore = uploading
 		CParsec.pollFrame(timeout: timeout, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
+		waited += CACurrentMediaTime() - pollStart - (uploading - uploadedBefore)
 		guard needsPresent else {
 			inFlight.signal()
 			sampleRate()
@@ -171,9 +193,28 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 			enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
 		}
 		enc.endEncoding()
+		#if !targetEnvironment(simulator)
+		let arrivedAt = lastArrival > lastShownArrival ? lastArrival : 0
+		lastShownArrival = lastArrival
+		drawable.addPresentedHandler { [weak self] d in
+			let at = d.presentedTime
+			guard at > 0, arrivedAt > 0 else { return }
+			DispatchQueue.main.async {
+				self?.shown += at - arrivedAt
+				self?.shownCount += 1
+			}
+		}
+		#endif
 		cb.present(drawable)
 		let sem = inFlight
-		cb.addCompletedHandler { _ in sem.signal() }
+		cb.addCompletedHandler { [weak self] cb in
+			sem.signal()
+			let spent = cb.gpuEndTime - cb.gpuStartTime
+			DispatchQueue.main.async {
+				self?.gpu += spent
+				self?.gpuCount += 1
+			}
+		}
 		cb.commit()
 		needsPresent = false
 
@@ -188,8 +229,25 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		guard elapsed >= 1 else { return }
 		if elapsed <= 2 {
 			CParsec.drawRate = Double(drawnFrames) / elapsed
+			CParsec.renderStats = statsLine(elapsed)
 		}
 		drawnFrames = 0
 		lastRateSample = now
+		ticks = 0
+		arrivals = 0
+		arrivalGaps.removeAll()
+		waited = 0
+		uploading = 0
+		gpu = 0
+		gpuCount = 0
+		shown = 0
+		shownCount = 0
+	}
+
+	private func statsLine(_ elapsed: CFTimeInterval) -> String {
+		let ms = { (t: CFTimeInterval, n: Int) in n > 0 ? String(format: "%.1f", t * 1000 / Double(n)) : "-" }
+		let mean = arrivalGaps.isEmpty ? 0 : arrivalGaps.reduce(0, +) / Double(arrivalGaps.count)
+		let jitter = arrivalGaps.isEmpty ? 0 : (arrivalGaps.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(arrivalGaps.count)).squareRoot()
+		return "New \(Int((Double(arrivals) / elapsed).rounded()))fps    Wait \(ms(waited, ticks))ms    Upload \(ms(uploading, arrivals))ms    GPU \(ms(gpu, gpuCount))ms    Shown \(ms(shown, shownCount))ms    Jitter \(String(format: "%.1f", jitter * 1000))ms    Refresh \(Int((Double(ticks) / elapsed).rounded()))Hz"
 	}
 }

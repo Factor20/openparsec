@@ -7,6 +7,7 @@ import Combine
 struct ParsecStatusBar: View {
 	@Binding var showMenu: Bool
 	@State var metricInfo: String = "Loading..."
+	@State var renderInfo = ""
 	@Binding var showDCAlert: Bool
 	@Binding var DCAlertText: String
 	@Binding var isReconnecting: Bool
@@ -44,6 +45,11 @@ struct ParsecStatusBar: View {
 					.font(.system(size: 10))
 					.lineSpacing(20)
 					.lineLimit(nil)
+				if !renderInfo.isEmpty {
+					Text(renderInfo)
+						.frame(minWidth: 200, maxWidth: .infinity, maxHeight: 20)
+						.font(.system(size: 10))
+				}
 			}
 			.background(Rectangle().fill(Color("BackgroundPrompt").opacity(0.75)))
 			.foregroundColor(Color("Foreground"))
@@ -248,6 +254,7 @@ struct ParsecStatusBar: View {
 		if showMenu || SettingsHandler.alwaysShowStatus {
 			let str = String.fromBuffer(&pcs.decoder.0.name.0, length: 16)
 			metricInfo = "Decode \(String(format: "%.2f", pcs.`self`.metrics.0.decodeLatency))ms    Encode \(String(format: "%.2f", pcs.`self`.metrics.0.encodeLatency))ms    Network \(String(format: "%.2f", pcs.`self`.metrics.0.networkLatency))ms    Bitrate \(String(format: "%.2f", pcs.`self`.metrics.0.bitrate))Mbps    Queue \(pcs.`self`.metrics.0.queuedFrames)    Draw \(String(format: "%.0f", CParsec.drawRate))fps \(CParsec.rendererName)    \(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
+			renderInfo = CParsec.runningRenderer == .metal ? CParsec.renderStats : ""
 		}
 	}
 
@@ -890,6 +897,7 @@ struct ParsecView: View {
 		CParsec.disconnect()
 		DataManager.model.output = "none"
 		CParsec.drawRate = 0
+		CParsec.renderStats = ""
 		self.parsecViewController.glkView.cleanUp()
 
 		parsecViewController.scrollView.zoomScale = 1.0
