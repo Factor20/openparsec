@@ -54,6 +54,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private var layer: CAMetalLayer?
 	private var pollTimeout: UInt32 = 16
 	private let stopped = DispatchSemaphore(value: 0)
+	private var lastCommitted: MTLCommandBuffer?
 
 	private var drawnFrames = 0
 	private var lastRateSample = CACurrentMediaTime()
@@ -128,6 +129,8 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 			t.start()
 		} else {
 			stopped.wait()
+			lastCommitted?.waitUntilScheduled()
+			lastCommitted = nil
 		}
 	}
 
@@ -261,6 +264,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 			}
 		}
 		cb.commit()
+		lastCommitted = cb
 		drawnFrames += 1
 	}
 
