@@ -799,6 +799,9 @@ struct ParsecView: View {
 			DataManager.model.constantFps = SettingsHandler.constantFps
 			hostConfigChanged = true
 		}
+		if SettingsHandler.preferredFramesPerSecond != fpsAtOpen {
+			hostConfigChanged = true
+		}
 		if hostConfigChanged { CParsec.updateHostVideoConfig() }
 		if SettingsHandler.bitrate != bitrateAtOpen { applyBitrate() }
 		if SettingsHandler.preferredFramesPerSecond != fpsAtOpen { parsecViewController.applyFrameRate() }
