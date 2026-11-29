@@ -39,6 +39,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private let inFlight = DispatchSemaphore(value: 3)
 	private var planes: [(y: MTLTexture, c: MTLTexture)?] = [nil, nil, nil]
 	private var current = -1
+	private var needsPresent = true
 	private var frameSize = CGSize.zero
 	let updateImage: () -> Void
 
@@ -79,6 +80,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	func reset() {
 		planes = [nil, nil, nil]
 		current = -1
+		needsPresent = true
 		lastDrawAt = 0
 		drawIntervals.removeAll()
 	}
@@ -98,6 +100,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		p.y.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: image, bytesPerRow: stride)
 		p.c.replace(region: MTLRegionMake2D(0, 0, (w + 1) / 2, (h + 1) / 2), mipmapLevel: 0, withBytes: image + stride * rows, bytesPerRow: stride)
 		current = slot
+		needsPresent = true
 		frameSize = CGSize(width: w, height: h)
 		if #available(iOS 15.0, *) {
 			PictureInPictureManager.shared.feedFrame(f, image)
@@ -119,10 +122,12 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 			CParsec.setFrame(sizeInPoints.width, sizeInPoints.height, view.contentScaleFactor)
 			lastSize = sizeInPoints
 			lastScale = view.contentScaleFactor
+			needsPresent = true
 		}
 		let size = CGSize(width: (view.bounds.width * view.contentScaleFactor).rounded(), height: (view.bounds.height * view.contentScaleFactor).rounded())
 		if view.drawableSize != size {
 			view.drawableSize = size
+			needsPresent = true
 		}
 
 		let tickAt = CACurrentMediaTime()
@@ -141,6 +146,12 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 
 		inFlight.wait()
 		CParsec.pollFrame(timeout: timeout, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
+		guard needsPresent else {
+			inFlight.signal()
+			sampleRate()
+			updateImage()
+			return
+		}
 
 		guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
 			  let cb = queue.makeCommandBuffer(), let enc = cb.makeRenderCommandEncoder(descriptor: pass) else {
@@ -164,18 +175,21 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		let sem = inFlight
 		cb.addCompletedHandler { _ in sem.signal() }
 		cb.commit()
+		needsPresent = false
 
 		drawnFrames += 1
+		sampleRate()
+		updateImage()
+	}
+
+	private func sampleRate() {
 		let now = CACurrentMediaTime()
 		let elapsed = now - lastRateSample
-		if elapsed >= 1 {
-			if elapsed <= 2 {
-				CParsec.drawRate = Double(drawnFrames) / elapsed
-			}
-			drawnFrames = 0
-			lastRateSample = now
+		guard elapsed >= 1 else { return }
+		if elapsed <= 2 {
+			CParsec.drawRate = Double(drawnFrames) / elapsed
 		}
-
-		updateImage()
+		drawnFrames = 0
+		lastRateSample = now
 	}
 }
