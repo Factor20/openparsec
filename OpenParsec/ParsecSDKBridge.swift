@@ -388,6 +388,7 @@ class ParsecSDKBridge: ParsecService {
 						DataManager.model.resolutionX = cfg.resolutionX
 						DataManager.model.resolutionY = cfg.resolutionY
 						DataManager.model.bitrate = cfg.encoderMaxBitrate
+						DataManager.model.encoderFPS = cfg.encoderFPS
 						DataManager.model.constantFps = cfg.fullFPS
 					}
 					if !self.didSetResolution {
@@ -741,6 +742,7 @@ class ParsecSDKBridge: ParsecService {
 		videoConfig.video[0].resolutionX = DataManager.model.resolutionX
 		videoConfig.video[0].resolutionY = DataManager.model.resolutionY
 		videoConfig.video[0].encoderMaxBitrate = DataManager.model.bitrate
+		videoConfig.video[0].encoderFPS = SettingsHandler.frameRate
 		videoConfig.video[0].fullFPS = DataManager.model.constantFps
 		videoConfig.video[0].output = DataManager.model.output
 		let encoder = JSONEncoder()

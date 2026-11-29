@@ -71,6 +71,7 @@ class SharedModel: ObservableObject {
 	@Published var resolutionX = 0
 	@Published var resolutionY = 0
 	@Published var bitrate = 0
+	@Published var encoderFPS = 0
 	@Published var hostDefaultBitrate = 0
 	@Published var constantFps = false
 	@Published var output = "none"
@@ -86,6 +87,7 @@ class SharedModel: ObservableObject {
 		output = "none"
 		displayConfigs = []
 		isBlocked = false
+		encoderFPS = 0
 	}
 }
 
