@@ -388,6 +388,7 @@ class ParsecSDKBridge: ParsecService {
 						DataManager.model.resolutionX = cfg.resolutionX
 						DataManager.model.resolutionY = cfg.resolutionY
 						DataManager.model.bitrate = cfg.encoderMaxBitrate
+						DataManager.model.encoderFPS = cfg.encoderFPS
 						DataManager.model.constantFps = cfg.fullFPS
 					}
 					if !self.didSetResolution {
