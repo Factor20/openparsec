@@ -39,7 +39,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private let inFlight = DispatchSemaphore(value: 3)
 	private var planes: [(y: MTLTexture, c: MTLTexture)?] = [nil, nil, nil]
 	private var current = -1
-	private var needsPresent = true
+	private var newFrame = false
 	private var frameSize = CGSize.zero
 	let updateImage: () -> Void
 
@@ -47,17 +47,24 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 
 	private var lastSize: CGSize = .zero
 	private var lastScale: CGFloat = 0
+
+	private let lock = NSLock()
+	private var running = false
+	private var redraw = true
+	private var layer: CAMetalLayer?
+	private var pollTimeout: UInt32 = 16
+	private let stopped = DispatchSemaphore(value: 0)
+
 	private var drawnFrames = 0
 	private var lastRateSample = CACurrentMediaTime()
-	private var lastDrawAt: CFTimeInterval = 0
-	private var drawIntervals: [CFTimeInterval] = []
-	private var ticks = 0
 	private var arrivals = 0
 	private var lastArrival: CFTimeInterval = 0
 	private var lastShownArrival: CFTimeInterval = 0
 	private var arrivalGaps: [CFTimeInterval] = []
 	private var waited: CFTimeInterval = 0
 	private var uploading: CFTimeInterval = 0
+	private var polls = 0
+	private var ticks = 0
 	private var gpu: CFTimeInterval = 0
 	private var gpuCount = 0
 	private var shown: CFTimeInterval = 0
@@ -92,17 +99,73 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	func reset() {
 		planes = [nil, nil, nil]
 		current = -1
-		needsPresent = true
 		lastArrival = 0
 		lastShownArrival = 0
-		lastDrawAt = 0
-		drawIntervals.removeAll()
+		lock.lock()
+		redraw = true
+		lock.unlock()
+	}
+
+	func setRunning(_ run: Bool, layer: CAMetalLayer?, fps: Int) {
+		lock.lock()
+		guard run != running else {
+			lock.unlock()
+			return
+		}
+		running = run
+		if run {
+			redraw = true
+			self.layer = layer
+			pollTimeout = UInt32(max(1000 / max(fps, 1), 8))
+		}
+		lock.unlock()
+		if run {
+			let t = Thread { [weak self] in self?.loop() }
+			t.name = "OpenParsec render"
+			t.qualityOfService = .userInteractive
+			t.start()
+		} else {
+			stopped.wait()
+		}
+	}
+
+	private func loop() {
+		while true {
+			lock.lock()
+			let go = running
+			let timeout = pollTimeout
+			lock.unlock()
+			guard go else { break }
+			inFlight.wait()
+			let pollStart = CACurrentMediaTime()
+			let uploadedBefore = uploading
+			let status = CParsec.pollFrame(timeout: timeout, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
+			waited += CACurrentMediaTime() - pollStart - (uploading - uploadedBefore)
+			polls += 1
+			lock.lock()
+			let want = redraw || newFrame
+			redraw = false
+			lock.unlock()
+			if want {
+				newFrame = false
+				present()
+			} else {
+				inFlight.signal()
+			}
+			publishStats()
+			if status == PARSEC_NOT_RUNNING {
+				usleep(useconds_t(timeout) * 1000)
+			}
+		}
+		stopped.signal()
 	}
 
 	fileprivate func upload(_ f: ParsecFrame, _ image: UnsafeRawPointer) {
-		if let next = ParsecBackgroundManager.shared.onNextFrame {
-			ParsecBackgroundManager.shared.onNextFrame = nil
-			next()
+		DispatchQueue.main.async {
+			if let next = ParsecBackgroundManager.shared.onNextFrame {
+				ParsecBackgroundManager.shared.onNextFrame = nil
+				next()
+			}
 		}
 		let w = Int(f.width), h = Int(f.height), stride = Int(f.fullWidth), rows = Int(f.fullHeight)
 		guard f.isWholeNV12 else { return }
@@ -119,7 +182,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		uploading += CACurrentMediaTime() - started
 		arrivals += 1
 		current = slot
-		needsPresent = true
+		newFrame = true
 		frameSize = CGSize(width: w, height: h)
 		if #available(iOS 15.0, *) {
 			PictureInPictureManager.shared.feedFrame(f, image)
@@ -133,56 +196,25 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		return (y, c)
 	}
 
-	func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { }
-
-	func draw(in view: MTKView) {
-		let sizeInPoints = view.bounds.size
-		if sizeInPoints != lastSize || abs(view.contentScaleFactor - lastScale) > 0.01 {
-			CParsec.setFrame(sizeInPoints.width, sizeInPoints.height, view.contentScaleFactor)
-			lastSize = sizeInPoints
-			lastScale = view.contentScaleFactor
-			needsPresent = true
-		}
-		let size = CGSize(width: (view.bounds.width * view.contentScaleFactor).rounded(), height: (view.bounds.height * view.contentScaleFactor).rounded())
-		if view.drawableSize != size {
-			view.drawableSize = size
-			needsPresent = true
-		}
-
-		let tickAt = CACurrentMediaTime()
-		if lastDrawAt > 0 {
-			drawIntervals.append(tickAt - lastDrawAt)
-			if drawIntervals.count > 32 {
-				drawIntervals.removeFirst()
-			}
-		}
-		lastDrawAt = tickAt
-		ticks += 1
-		var fps = view.preferredFramesPerSecond > 0 ? view.preferredFramesPerSecond : 60
-		if drawIntervals.count == 32, let tick = drawIntervals.min(), tick > 0 {
-			fps = max(Int((1 / tick).rounded()), 30)
-		}
-		let timeout = UInt32(max(1000 / fps, 8))
-
-		inFlight.wait()
-		let pollStart = CACurrentMediaTime()
-		let uploadedBefore = uploading
-		CParsec.pollFrame(timeout: timeout, callback: frameCallback, opaque: Unmanaged.passUnretained(self).toOpaque())
-		waited += CACurrentMediaTime() - pollStart - (uploading - uploadedBefore)
-		guard needsPresent else {
-			inFlight.signal()
-			sampleRate()
-			updateImage()
+	private func present() {
+		lock.lock()
+		let layer = self.layer
+		lock.unlock()
+		guard let drawable = layer?.nextDrawable() else {
+			retryPresent()
 			return
 		}
-
-		guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-			  let cb = queue.makeCommandBuffer(), let enc = cb.makeRenderCommandEncoder(descriptor: pass) else {
-			inFlight.signal()
+		let pass = MTLRenderPassDescriptor()
+		pass.colorAttachments[0].texture = drawable.texture
+		pass.colorAttachments[0].loadAction = .clear
+		pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+		pass.colorAttachments[0].storeAction = .store
+		guard let cb = queue.makeCommandBuffer(), let enc = cb.makeRenderCommandEncoder(descriptor: pass) else {
+			retryPresent()
 			return
 		}
 		if current >= 0, let p = planes[current] {
-			let d = view.drawableSize
+			let d = CGSize(width: drawable.texture.width, height: drawable.texture.height)
 			let s = min(d.width / frameSize.width, d.height / frameSize.height)
 			let w = frameSize.width * s
 			let h = frameSize.height * s
@@ -200,11 +232,11 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		if arrivedAt > 0 {
 			drawable.addPresentedHandler { [weak self] d in
 				let at = d.presentedTime
-				guard at > 0 else { return }
-				DispatchQueue.main.async {
-					self?.shown += at - arrivedAt
-					self?.shownCount += 1
-				}
+				guard at > 0, let self = self else { return }
+				self.lock.lock()
+				self.shown += at - arrivedAt
+				self.shownCount += 1
+				self.lock.unlock()
 			}
 		}
 		#endif
@@ -213,47 +245,83 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		let collect = collectStats
 		cb.addCompletedHandler { [weak self] cb in
 			sem.signal()
-			guard collect else { return }
-			let spent = cb.gpuEndTime - cb.gpuStartTime
-			DispatchQueue.main.async {
-				self?.gpu += spent
-				self?.gpuCount += 1
-			}
+			guard collect, let self = self else { return }
+			self.lock.lock()
+			self.gpu += cb.gpuEndTime - cb.gpuStartTime
+			self.gpuCount += 1
+			self.lock.unlock()
 		}
 		cb.commit()
-		needsPresent = false
-
 		drawnFrames += 1
-		sampleRate()
-		updateImage()
 	}
 
-	private func sampleRate() {
+	private func retryPresent() {
+		lock.lock()
+		redraw = true
+		lock.unlock()
+		inFlight.signal()
+	}
+
+	private func publishStats() {
 		let now = CACurrentMediaTime()
 		let elapsed = now - lastRateSample
 		guard elapsed >= 1 else { return }
 		if elapsed <= 2 {
-			CParsec.drawRate = Double(drawnFrames) / elapsed
-			CParsec.renderStats = collectStats ? statsLine(elapsed) : ""
+			lock.lock()
+			let line = collectStats ? statsLine(elapsed) : ""
+			lock.unlock()
+			let rate = Double(drawnFrames) / elapsed
+			DispatchQueue.main.async {
+				CParsec.drawRate = rate
+				CParsec.renderStats = line
+			}
 		}
-		drawnFrames = 0
-		lastRateSample = now
-		collectStats = SettingsHandler.showRenderStats
+		lock.lock()
 		ticks = 0
-		arrivals = 0
-		arrivalGaps.removeAll()
-		waited = 0
-		uploading = 0
 		gpu = 0
 		gpuCount = 0
 		shown = 0
 		shownCount = 0
+		lock.unlock()
+		drawnFrames = 0
+		lastRateSample = now
+		collectStats = SettingsHandler.showRenderStats
+		arrivals = 0
+		arrivalGaps.removeAll()
+		waited = 0
+		uploading = 0
+		polls = 0
 	}
 
 	private func statsLine(_ elapsed: CFTimeInterval) -> String {
 		let ms = { (t: CFTimeInterval, n: Int) in n > 0 ? String(format: "%.1f", t * 1000 / Double(n)) : "-" }
 		let mean = arrivalGaps.isEmpty ? 0 : arrivalGaps.reduce(0, +) / Double(arrivalGaps.count)
 		let jitter = arrivalGaps.isEmpty ? 0 : (arrivalGaps.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(arrivalGaps.count)).squareRoot()
-		return "New \(Int((Double(arrivals) / elapsed).rounded()))fps    Wait \(ms(waited, ticks))ms    Upload \(ms(uploading, arrivals))ms    GPU \(ms(gpu, gpuCount))ms    Shown \(ms(shown, shownCount))ms    Jitter \(String(format: "%.1f", jitter * 1000))ms    Refresh \(Int((Double(ticks) / elapsed).rounded()))Hz"
+		return "New \(Int((Double(arrivals) / elapsed).rounded()))fps    Wait \(ms(waited, polls))ms    Upload \(ms(uploading, arrivals))ms    GPU \(ms(gpu, gpuCount))ms    Shown \(ms(shown, shownCount))ms    Jitter \(String(format: "%.1f", jitter * 1000))ms    Refresh \(Int((Double(ticks) / elapsed).rounded()))Hz"
+	}
+
+	func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { }
+
+	func draw(in view: MTKView) {
+		var changed = false
+		let sizeInPoints = view.bounds.size
+		if sizeInPoints != lastSize || abs(view.contentScaleFactor - lastScale) > 0.01 {
+			CParsec.setFrame(sizeInPoints.width, sizeInPoints.height, view.contentScaleFactor)
+			lastSize = sizeInPoints
+			lastScale = view.contentScaleFactor
+			changed = true
+		}
+		let size = CGSize(width: (view.bounds.width * view.contentScaleFactor).rounded(), height: (view.bounds.height * view.contentScaleFactor).rounded())
+		if view.drawableSize != size {
+			view.drawableSize = size
+			changed = true
+		}
+		let fps = view.preferredFramesPerSecond > 0 ? view.preferredFramesPerSecond : 60
+		lock.lock()
+		ticks += 1
+		pollTimeout = UInt32(max(1000 / fps, 8))
+		if changed { redraw = true }
+		lock.unlock()
+		updateImage()
 	}
 }

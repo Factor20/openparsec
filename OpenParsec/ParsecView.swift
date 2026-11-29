@@ -888,6 +888,7 @@ struct ParsecView: View {
 		ParsecBackgroundManager.shared.onResumeEndedSession = nil
 		ParsecBackgroundManager.shared.onEndedInBackground = nil
 		ParsecBackgroundManager.shared.onNextFrame = nil
+		ParsecBackgroundManager.shared.glkViewController?.isPaused = true
 
 		if #available(iOS 15.0, *) {
 			PictureInPictureManager.shared.teardown()
@@ -896,9 +897,11 @@ struct ParsecView: View {
 		CParsec.sendReleaseMessage()
 		CParsec.disconnect()
 		DataManager.model.output = "none"
-		CParsec.drawRate = 0
-		CParsec.renderStats = ""
 		self.parsecViewController.glkView.cleanUp()
+		DispatchQueue.main.async {
+			CParsec.drawRate = 0
+			CParsec.renderStats = ""
+		}
 
 		parsecViewController.scrollView.zoomScale = 1.0
 		parsecViewController.scrollView.contentOffset = .zero
