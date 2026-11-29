@@ -630,13 +630,14 @@ struct ParsecView: View {
 				.frame(height: 1)
 			Button(action: { disconnect()}) {
 				Text("Disconnect")
+					.fontWeight(.semibold)
 					.foregroundColor(.red)
 					.padding(8)
 					.frame(maxWidth: .infinity)
 					.multilineTextAlignment(.center)
 			}
 		}
-		.background(Rectangle().fill(Color("BackgroundPrompt").opacity(0.75)))
+		.background(Rectangle().fill(Color("BackgroundPrompt")))
 		.foregroundColor(Color("Foreground"))
 		.frame(maxWidth: menuWidth)
 		.cornerRadius(8)
