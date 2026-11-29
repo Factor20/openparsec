@@ -143,6 +143,10 @@ struct SettingsView: View {
 									Toggle("", isOn: $settings.alwaysShowStatus)
 										.frame(width: 80)
 								}
+								CatItem("Show Render Stats") {
+									Toggle("", isOn: $settings.showRenderStats)
+										.frame(width: 80)
+								}
 								CatItem("Show Menu Button") {
 									Toggle("", isOn: Binding(get: { !settings.noOverlay }, set: { settings.noOverlay = !$0 }))
 										.frame(width: 80)

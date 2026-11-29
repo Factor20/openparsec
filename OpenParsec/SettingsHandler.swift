@@ -26,6 +26,7 @@ final class SettingsStore: ObservableObject {
 			"preferredFramesPerSecond": 60,
 			"showKeyboardButton": true,
 			"alwaysShowStatus": false,
+			"showRenderStats": false,
 			"enablePiP": false,
 			"startMuted": false,
 			"clipboardSync": false,
@@ -144,6 +145,11 @@ final class SettingsStore: ObservableObject {
 		set { store(newValue, "alwaysShowStatus") }
 	}
 
+	var showRenderStats: Bool {
+		get { defaults.bool(forKey: "showRenderStats") }
+		set { store(newValue, "showRenderStats") }
+	}
+
 	var enablePiP: Bool {
 		get { defaults.bool(forKey: "enablePiP") }
 		set { store(newValue, "enablePiP") }
@@ -210,6 +216,7 @@ struct SettingsHandler {
 	static var preferredFramesPerSecond: Int { get { SettingsStore.shared.preferredFramesPerSecond } set { SettingsStore.shared.preferredFramesPerSecond = newValue } }
 	static var showKeyboardButton: Bool { get { SettingsStore.shared.showKeyboardButton } set { SettingsStore.shared.showKeyboardButton = newValue } }
 	static var alwaysShowStatus: Bool { get { SettingsStore.shared.alwaysShowStatus } set { SettingsStore.shared.alwaysShowStatus = newValue } }
+	static var showRenderStats: Bool { get { SettingsStore.shared.showRenderStats } set { SettingsStore.shared.showRenderStats = newValue } }
 	static var enablePiP: Bool { get { SettingsStore.shared.enablePiP } set { SettingsStore.shared.enablePiP = newValue } }
 	static var startMuted: Bool { get { SettingsStore.shared.startMuted } set { SettingsStore.shared.startMuted = newValue } }
 	static var clipboardSync: Bool { get { SettingsStore.shared.clipboardSync } set { SettingsStore.shared.clipboardSync = newValue } }
