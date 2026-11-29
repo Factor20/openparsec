@@ -70,6 +70,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 	private var shown: CFTimeInterval = 0
 	private var shownCount = 0
 	private var collectStats = SettingsHandler.showRenderStats
+	private var gpuErrorSeen = false
 
 	init?(_ device: MTLDevice, _ updateImage: @escaping () -> Void) {
 		guard let queue = device.makeCommandQueue() else { return nil }
@@ -115,6 +116,7 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		running = run
 		if run {
 			redraw = true
+			gpuErrorSeen = false
 			self.layer = layer
 			pollTimeout = UInt32(max(1000 / max(fps, 1), 8))
 		}
@@ -245,11 +247,18 @@ class ParsecMetalRenderer: NSObject, MTKViewDelegate {
 		let collect = collectStats
 		cb.addCompletedHandler { [weak self] cb in
 			sem.signal()
-			guard collect, let self = self else { return }
+			guard let self = self else { return }
 			self.lock.lock()
-			self.gpu += cb.gpuEndTime - cb.gpuStartTime
-			self.gpuCount += 1
+			if collect && cb.error == nil {
+				self.gpu += cb.gpuEndTime - cb.gpuStartTime
+				self.gpuCount += 1
+			}
+			let firstError = cb.error != nil && !self.gpuErrorSeen
+			if firstError { self.gpuErrorSeen = true }
 			self.lock.unlock()
+			if firstError, let error = cb.error as NSError? {
+				appNote("[render] gpu error \(error.code): \(error.localizedDescription)")
+			}
 		}
 		cb.commit()
 		drawnFrames += 1
