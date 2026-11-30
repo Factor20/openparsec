@@ -185,6 +185,13 @@ class ParsecSDKBridge: ParsecService {
 	}
 
 	func connect(_ peerID: String) -> ParsecStatus {
+		var decoders = [ParsecDecoder](repeating: ParsecDecoder(), count: 8)
+		let count = Int(ParsecGetDecoders(&decoders, UInt32(decoders.count)))
+		let list = decoders.prefix(count).map { d -> String in
+			var d = d
+			return "\(d.index) \(String.fromBuffer(&d.name.0, length: 16).trimmingCharacters(in: CharacterSet(charactersIn: "\0")))\(d.h265 ? " h265" : "")"
+		}
+		appNote("[decoder] \(list.joined(separator: ", "))")
 
 		var parsecClientCfg = ParsecClientConfig()
 		parsecClientCfg.video.0.decoderIndex = 1
