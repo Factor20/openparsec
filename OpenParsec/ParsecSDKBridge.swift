@@ -414,7 +414,7 @@ class ParsecSDKBridge: ParsecService {
 				}
 
 			} catch {
-				print("error while parsing user data: \(error.localizedDescription)")
+				os_log("%{public}@", "error while parsing user data: \(error.localizedDescription)")
 			}
 		case 12:
 			do {
@@ -424,7 +424,7 @@ class ParsecSDKBridge: ParsecService {
 					DataManager.model.displayConfigs = config
 				}
 			} catch {
-				print("error while parsing user data: \(error.localizedDescription)")
+				os_log("%{public}@", "error while parsing user data: \(error.localizedDescription)")
 			}
 		default:
 			break
