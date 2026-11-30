@@ -70,19 +70,19 @@ enum RendererType: Int {
 }
 
 enum DecoderPref: Int {
-    case h264
-    case h265
+    case h264 = 0
+    case h265 = 1
 }
 
 enum CursorMode: Int {
-    case touchpad
-    case direct
+    case touchpad = 0
+    case direct = 1
 }
 
 enum RightClickPosition: Int {
-	case firstFinger
-	case middle
-	case secondFinger
+	case firstFinger = 0
+	case middle = 1
+	case secondFinger = 2
 }
 
 enum MenuSwipeEdge: Int {
