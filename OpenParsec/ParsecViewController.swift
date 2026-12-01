@@ -90,7 +90,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	private var keyScrollView: UIScrollView?
 	private var keyBarDone: UIButton?
 	private var panStartOffset: CGPoint = .zero
-	private var keyboardCoversPicture = false
+	private var keyboardCoversPicture: Bool { keyboardHeight > 0 && !pinnedToKeyboard }
 	var onKeyboardVisibilityChanged: ((Bool) -> Void)?
 	var onMenuEdgeSwipe: (() -> Void)?
 	var menuEdgeSwipe: UIScreenEdgePanGestureRecognizer?
@@ -555,9 +555,8 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
             scrollView.contentInset.bottom = height
 
 			if scrollView.zoomScale <= 1.0, let shift = pictureShiftAboveKeyboard(height - accessoryClearBand) {
-				keyboardCoversPicture = false
-				updatePanHandle()
 				pinnedToKeyboard = true
+				updatePanHandle()
 				scrollView.contentInset.top = max(0, -shift)
 				scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: shift), animated: true)
 				onKeyboardVisibilityChanged?(true)
@@ -569,7 +568,6 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 				scrollView.contentInset.top = 0
 				baseY = 0
 			}
-			keyboardCoversPicture = height > 0
 			updatePanHandle()
 			if height > 0 && SettingsHandler.cursorMode == .direct {
 				onKeyboardCoversPicture?()
@@ -662,7 +660,6 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 		let shownHeight = keyboardHeight
 		keyboardHeight = 0.0
         keyboardVisible = false
-		keyboardCoversPicture = false
 		setPanHandleVisible(false)
 		if pinnedToKeyboard {
 			pinnedToKeyboard = false
@@ -1103,7 +1100,6 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 		if pinnedToKeyboard {
 			pinnedToKeyboard = false
 			scrollView.contentInset.top = 0
-			keyboardCoversPicture = keyboardHeight > 0
 			updatePanHandle()
 		}
 		var newOff = CGPoint(x: contentX * newZoom - anchor.x, y: contentY * newZoom - anchor.y)
