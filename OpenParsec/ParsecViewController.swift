@@ -659,6 +659,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	}
 
 	@objc func keyboardWillHide(notification: NSNotification) {
+		let shownHeight = keyboardHeight
 		keyboardHeight = 0.0
         keyboardVisible = false
 		keyboardCoversPicture = false
@@ -680,7 +681,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
         // Automatic scroll down in landscape mode (reverse of show)
         if view.bounds.width > view.bounds.height {
              // We subtract, but clamp to 0 (or valid range)
-			let newOffsetY = max(0, scrollView.contentOffset.y - ((notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue.height ?? 0.0))
+			let newOffsetY = max(0, scrollView.contentOffset.y - shownHeight)
              // Or maybe just clamp to valid range without forcing a subtract?
              // User said "bajar la altura", implying a reverse scroll.
              scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: newOffsetY), animated: true)
