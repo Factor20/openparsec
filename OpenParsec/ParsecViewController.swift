@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import ParsecSDK
 import QuartzCore
+import GameController
 import os
 
 protocol ParsecPlayground {
@@ -104,6 +105,9 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	override var prefersPointerLocked: Bool {
 		return true
 	}
+
+	var onPointerNotCaptured: (() -> Void)?
+	private var pointerHintShown = false
 
 	override var prefersHomeIndicatorAutoHidden: Bool {
 		return true
@@ -394,6 +398,9 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 			parent.setChildForHomeIndicatorAutoHidden(self)
 			parent.setChildViewControllerForPointerLock(self)
 		}
+		NotificationCenter.default.addObserver(self, selector: #selector(pointerLockMayChange), name: UIPointerLockState.didChangeNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(pointerLockMayChange), name: .GCMouseDidConnect, object: nil)
+		pointerLockMayChange()
 		if keyboardVisible {
 			becomeFirstResponder()
 		}
@@ -415,6 +422,8 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 		NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillShowNotification, object: nil)
 		NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
 		NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
+		NotificationCenter.default.removeObserver(self, name: UIPointerLockState.didChangeNotification, object: nil)
+		NotificationCenter.default.removeObserver(self, name: .GCMouseDidConnect, object: nil)
 	}
 	
 	
@@ -1111,6 +1120,20 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 			CParsec.sendMousePosition(Int32(cursorContentPos.x), Int32(cursorContentPos.y))
 		}
 		positionCursorOverlay()
+	}
+
+	@objc private func pointerLockMayChange() {
+		DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.checkPointerLock() }
+	}
+
+	private func checkPointerLock() {
+		guard !pointerHintShown, UIDevice.current.userInterfaceIdiom == .pad, GCMouse.current != nil,
+			  let scene = view.window?.windowScene, scene.activationState == .foregroundActive,
+			  view.window?.rootViewController?.presentedViewController == nil,
+			  scene.pointerLockState?.isLocked != true else { return }
+		pointerHintShown = true
+		appNote("[input] mouse connected, pointer not locked")
+		onPointerNotCaptured?()
 	}
 
 	private func clampToContent(_ p: CGPoint) -> CGPoint {
