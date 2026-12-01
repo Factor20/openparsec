@@ -543,7 +543,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 
 	@objc func keyboardWillShow(notification: NSNotification) {
 		if let keyboardFrame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
-			let keyboardFrameInView = view.convert(keyboardFrame, from: nil)
+			let keyboardFrameInView = view.convert(keyboardFrame, from: (view.window?.screen ?? UIScreen.main).coordinateSpace)
 			let scrollFrameInView = scrollView.convert(scrollView.bounds, to: view)
 			let intersection = scrollFrameInView.intersection(keyboardFrameInView)
 			let coversBottomEdge = !intersection.isNull && intersection.maxY >= scrollFrameInView.maxY - 1
