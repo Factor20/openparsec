@@ -1405,6 +1405,15 @@ extension ParsecViewController: UIKeyInput, UITextInputTraits {
 		return true
 	}
 
+	@discardableResult
+	override func resignFirstResponder() -> Bool {
+		let resigned = super.resignFirstResponder()
+		if resigned {
+			clearToolbarModifiers(sendToHost: ParsecBackgroundManager.shared.hasActiveConnection)
+		}
+		return resigned
+	}
+
 	func insertText(_ text: String) {
 		CParsec.sendVirtualKeyboardInput(text: text)
 	}
