@@ -10,7 +10,7 @@ final class ConnectionLog: ObservableObject {
 	static let shared = ConnectionLog()
 
 	private struct Entry {
-		var time: String
+		var at: Date
 		let text: String
 		var count: Int
 	}
@@ -18,7 +18,7 @@ final class ConnectionLog: ObservableObject {
 	@Published private(set) var lines: [String] = []
 	private var entries: [Entry] = []
 	private let lock = NSLock()
-	private var pending: [(time: String, text: String)] = []
+	private var pending: [(at: Date, text: String)] = []
 	private var flushScheduled = false
 	private let clock: DateFormatter = {
 		let f = DateFormatter()
@@ -27,9 +27,8 @@ final class ConnectionLog: ObservableObject {
 	}()
 
 	func add(_ text: String) {
-		let time = clock.string(from: Date())
 		lock.lock()
-		pending.append((time, text))
+		pending.append((Date(), text))
 		let schedule = !flushScheduled
 		flushScheduled = true
 		lock.unlock()
@@ -47,15 +46,23 @@ final class ConnectionLog: ObservableObject {
 		for item in fresh {
 			if let last = entries.indices.last, entries[last].text == item.text {
 				entries[last].count += 1
-				entries[last].time = item.time
+				entries[last].at = item.at
 			} else {
-				entries.append(Entry(time: item.time, text: item.text, count: 1))
+				entries.append(Entry(at: item.at, text: item.text, count: 1))
 			}
 		}
 		if entries.count > 200 {
 			entries.removeFirst(entries.count - 200)
 		}
-		lines = entries.map { "\($0.time) \($0.text)\($0.count > 1 ? " x\($0.count)" : "")" }
+		lines = entries.map { "\(clock.string(from: $0.at)) \($0.text)\($0.count > 1 ? " x\($0.count)" : "")" }
+	}
+
+	func export(header: String) -> String {
+		let stamp = DateFormatter()
+		stamp.locale = Locale(identifier: "en_US_POSIX")
+		stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+		let body = entries.map { "[\(stamp.string(from: $0.at))] \($0.text)\($0.count > 1 ? " x\($0.count)" : "")" }
+		return ([header, ""] + body).joined(separator: "\n") + "\n"
 	}
 }
 
