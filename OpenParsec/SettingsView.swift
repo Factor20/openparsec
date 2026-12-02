@@ -231,12 +231,13 @@ struct SettingsView: View {
 		name.locale = Locale(identifier: "en_US_POSIX")
 		name.dateFormat = "yyyy-MM-dd-HHmmss"
 		let device = UIDevice.current
-		let header = "OpenParsec \(getVersionInfo()), \(device.model) on \(device.systemName) \(device.systemVersion), \(stamp.string(from: Date()))"
+		let reports = DiagnosticReports.shared.files
+		let header = "OpenParsec \(getVersionInfo()), \(device.model) on \(device.systemName) \(device.systemVersion), \(stamp.string(from: Date()))" + (reports.isEmpty ? "" : ", \(reports.count) crash or hang reports attached")
 		let url = FileManager.default.temporaryDirectory.appendingPathComponent("OpenParsec-\(name.string(from: Date())).log")
 		guard (try? ConnectionLog.shared.export(header: header).write(to: url, atomically: true, encoding: .utf8)) != nil,
 			  var top = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController else { return }
 		while let presented = top.presentedViewController { top = presented }
-		let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+		let sheet = UIActivityViewController(activityItems: [url] + reports, applicationActivities: nil)
 		sheet.popoverPresentationController?.sourceView = top.view
 		sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
 		sheet.popoverPresentationController?.permittedArrowDirections = []

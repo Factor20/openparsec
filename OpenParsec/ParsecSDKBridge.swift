@@ -1,10 +1,34 @@
 import ParsecSDK
 import MetalKit
 import UIKit
+import MetricKit
 import os
 
 let sdkLog = OSLog(subsystem: "com.aigch.OpenParsec", category: "sdk")
 let appLog = OSLog(subsystem: "com.aigch.OpenParsec", category: "app")
+
+final class DiagnosticReports: NSObject, MXMetricManagerSubscriber {
+	static let shared = DiagnosticReports()
+	private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Diagnostics", isDirectory: true)
+
+	var files: [URL] {
+		((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).sorted { $0.lastPathComponent > $1.lastPathComponent }
+	}
+
+	func didReceive(_ payloads: [MXDiagnosticPayload]) {
+		try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		let stamp = DateFormatter()
+		stamp.locale = Locale(identifier: "en_US_POSIX")
+		stamp.dateFormat = "yyyy-MM-dd HH.mm.ss"
+		for (i, payload) in payloads.enumerated() {
+			try? payload.jsonRepresentation().write(to: folder.appendingPathComponent("OpenParsec report \(stamp.string(from: payload.timeStampEnd)) \(i).json"))
+		}
+		for old in files.dropFirst(10) {
+			try? FileManager.default.removeItem(at: old)
+		}
+		appNote("[diag] \(payloads.count) crash or hang reports received")
+	}
+}
 
 final class ConnectionLog: ObservableObject {
 	static let shared = ConnectionLog()
