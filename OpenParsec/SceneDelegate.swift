@@ -5,7 +5,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	var window: UIWindow?
 
 	func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-		if connectionOptions.shortcutItem?.type == ParsecBackgroundManager.reconnectShortcut {
+		if connectionOptions.shortcutItem?.type == ParsecBackgroundManager.reconnectShortcut || connectionOptions.userActivities.contains(where: { $0.activityType == ParsecBackgroundManager.reconnectActivity }) {
 			ParsecBackgroundManager.shared.reconnectPending = true
 		}
 		ParsecBackgroundManager.shared.updateShortcut()
@@ -28,6 +28,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		}
 		reconnect()
 		completionHandler(true)
+	}
+
+	func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+		guard userActivity.activityType == ParsecBackgroundManager.reconnectActivity, !ParsecBackgroundManager.shared.hasActiveConnection, !ParsecBackgroundManager.shared.isMarkedForReconnect, let reconnect = ParsecBackgroundManager.shared.onShortcutReconnect else { return }
+		reconnect()
 	}
 
 	func sceneDidDisconnect(_ scene: UIScene) {
