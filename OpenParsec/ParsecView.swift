@@ -367,34 +367,39 @@ struct ParsecView: View {
 
 			if isReconnecting || connectionLost || waitingForNetwork {
 				VStack(spacing: 12) {
-					if waitingForNetwork {
-						Image(systemName: "wifi.slash")
-							.font(.system(size: 34, weight: .medium))
+					VStack(spacing: 12) {
+						if waitingForNetwork {
+							Image(systemName: "wifi.slash")
+								.font(.system(size: 34, weight: .medium))
+								.foregroundColor(.white)
+						} else {
+							ActivityIndicator(isAnimating: .constant(true), style: .large, tint: .white)
+						}
+						Text(overlayTitle)
+							.font(.system(size: 16, weight: .medium))
 							.foregroundColor(.white)
-					} else {
-						ActivityIndicator(isAnimating: .constant(true), style: .large, tint: .white)
+							.id(waitingForStream)
+							.transition(.opacity)
+						if waitingForNetwork {
+							Text("OpenParsec will reconnect when you're back online")
+								.font(.system(size: 13))
+								.foregroundColor(.white)
+								.opacity(0.7)
+						}
+						Button(action: { disconnect() }) {
+							Text("Close")
+								.font(.system(size: 15, weight: .semibold))
+								.foregroundColor(.white)
+								.padding(.horizontal, 20)
+								.frame(minHeight: 44)
+								.background(Color.white.opacity(0.2))
+								.cornerRadius(8)
+						}
+						.padding(.top, 4)
 					}
-					Text(overlayTitle)
-						.font(.system(size: 16, weight: .medium))
-						.foregroundColor(.white)
-						.id(waitingForStream)
-						.transition(.opacity)
-					if waitingForNetwork {
-						Text("OpenParsec will reconnect when you're back online")
-							.font(.system(size: 13))
-							.foregroundColor(.white)
-							.opacity(0.7)
-					}
-					Button(action: { disconnect() }) {
-						Text("Close")
-							.font(.system(size: 15, weight: .semibold))
-							.foregroundColor(.white)
-							.padding(.horizontal, 20)
-							.frame(minHeight: 44)
-							.background(Color.white.opacity(0.2))
-							.cornerRadius(8)
-					}
-					.padding(.top, 4)
+					.padding(.horizontal, 24)
+					.padding(.vertical, 20)
+					.background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.75)))
 					if settingsStore.showConnectionLog {
 						ConnectionLogPanel()
 					}
