@@ -70,19 +70,19 @@ enum RendererType: Int {
 }
 
 enum DecoderPref: Int {
-    case h264
-    case h265
+    case h264 = 0
+    case h265 = 1
 }
 
 enum CursorMode: Int {
-    case touchpad
-    case direct
+    case touchpad = 0
+    case direct = 1
 }
 
 enum RightClickPosition: Int {
-	case firstFinger
-	case middle
-	case secondFinger
+	case firstFinger = 0
+	case middle = 1
+	case secondFinger = 2
 }
 
 enum MenuSwipeEdge: Int {
@@ -185,6 +185,13 @@ class ParsecSDKBridge: ParsecService {
 	}
 
 	func connect(_ peerID: String) -> ParsecStatus {
+		var decoders = [ParsecDecoder](repeating: ParsecDecoder(), count: 8)
+		let count = Int(ParsecGetDecoders(&decoders, UInt32(decoders.count)))
+		let list = decoders.prefix(count).map { d -> String in
+			var d = d
+			return "\(d.index) \(String.fromBuffer(&d.name.0, length: 16).trimmingCharacters(in: CharacterSet(charactersIn: "\0")))\(d.h265 ? " h265" : "")"
+		}
+		appNote("[decoder] \(list.joined(separator: ", "))")
 
 		var parsecClientCfg = ParsecClientConfig()
 		parsecClientCfg.video.0.decoderIndex = 1
@@ -407,7 +414,7 @@ class ParsecSDKBridge: ParsecService {
 				}
 
 			} catch {
-				print("error while parsing user data: \(error.localizedDescription)")
+				os_log("%{public}@", "error while parsing user data: \(error.localizedDescription)")
 			}
 		case 12:
 			do {
@@ -417,7 +424,7 @@ class ParsecSDKBridge: ParsecService {
 					DataManager.model.displayConfigs = config
 				}
 			} catch {
-				print("error while parsing user data: \(error.localizedDescription)")
+				os_log("%{public}@", "error while parsing user data: \(error.localizedDescription)")
 			}
 		default:
 			break
