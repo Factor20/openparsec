@@ -64,6 +64,17 @@ struct ParsecStatusBar: View {
 			}
 	}
 
+	var deviceState: String {
+		var state = ProcessInfo.processInfo.isLowPowerModeEnabled ? "    Low Power" : ""
+		switch ProcessInfo.processInfo.thermalState {
+		case .fair: state += "    Warm"
+		case .serious: state += "    Hot"
+		case .critical: state += "    Very Hot"
+		default: break
+		}
+		return state
+	}
+
 	func holdFrame(_ hold: Bool) {
 		var pumping = false
 		if #available(iOS 15.0, *) { pumping = PictureInPictureManager.shared.isPumping }
@@ -252,8 +263,8 @@ struct ParsecStatusBar: View {
 		}
 
 		if showMenu || SettingsHandler.alwaysShowStatus {
-			let str = String.fromBuffer(&pcs.decoder.0.name.0, length: 16)
-			metricInfo = "Decode \(String(format: "%.2f", pcs.`self`.metrics.0.decodeLatency))ms    Encode \(String(format: "%.2f", pcs.`self`.metrics.0.encodeLatency))ms    Network \(String(format: "%.2f", pcs.`self`.metrics.0.networkLatency))ms    Bitrate \(String(format: "%.2f", pcs.`self`.metrics.0.bitrate))Mbps    Queue \(pcs.`self`.metrics.0.queuedFrames)    Draw \(String(format: "%.0f", CParsec.drawRate))fps \(CParsec.rendererName)    \(DataManager.model.encoderFPS > 0 ? "Host \(DataManager.model.encoderFPS)fps    " : "")\(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
+			let str = String.fromBuffer(&pcs.decoder.0.name.0, length: 16).trimmingCharacters(in: CharacterSet(charactersIn: "\0"))
+			metricInfo = "Decode \(String(format: "%.2f", pcs.`self`.metrics.0.decodeLatency))ms    Encode \(String(format: "%.2f", pcs.`self`.metrics.0.encodeLatency))ms    Network \(String(format: "%.2f", pcs.`self`.metrics.0.networkLatency))ms \(NetworkWatcher.shared.interfaceDescription.capitalized)\(deviceState)    Bitrate \(String(format: "%.2f", pcs.`self`.metrics.0.bitrate))Mbps    Queue \(pcs.`self`.metrics.0.queuedFrames)    Draw \(String(format: "%.0f", CParsec.drawRate))fps \(CParsec.rendererName)    \(DataManager.model.encoderFPS > 0 ? "Host \(DataManager.model.encoderFPS)fps    " : "")\(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
 			renderInfo = SettingsHandler.showRenderStats && CParsec.runningRenderer == .metal ? CParsec.renderStats : ""
 		}
 	}
@@ -356,34 +367,39 @@ struct ParsecView: View {
 
 			if isReconnecting || connectionLost || waitingForNetwork {
 				VStack(spacing: 12) {
-					if waitingForNetwork {
-						Image(systemName: "wifi.slash")
-							.font(.system(size: 34, weight: .medium))
+					VStack(spacing: 12) {
+						if waitingForNetwork {
+							Image(systemName: "wifi.slash")
+								.font(.system(size: 34, weight: .medium))
+								.foregroundColor(.white)
+						} else {
+							ActivityIndicator(isAnimating: .constant(true), style: .large, tint: .white)
+						}
+						Text(overlayTitle)
+							.font(.system(size: 16, weight: .medium))
 							.foregroundColor(.white)
-					} else {
-						ActivityIndicator(isAnimating: .constant(true), style: .large, tint: .white)
+							.id(waitingForStream)
+							.transition(.opacity)
+						if waitingForNetwork {
+							Text("OpenParsec will reconnect when you're back online")
+								.font(.system(size: 13))
+								.foregroundColor(.white)
+								.opacity(0.7)
+						}
+						Button(action: { disconnect() }) {
+							Text("Close")
+								.font(.system(size: 15, weight: .semibold))
+								.foregroundColor(.white)
+								.padding(.horizontal, 20)
+								.frame(minHeight: 44)
+								.background(Color.white.opacity(0.2))
+								.cornerRadius(8)
+						}
+						.padding(.top, 4)
 					}
-					Text(overlayTitle)
-						.font(.system(size: 16, weight: .medium))
-						.foregroundColor(.white)
-						.id(waitingForStream)
-						.transition(.opacity)
-					if waitingForNetwork {
-						Text("OpenParsec will reconnect when you're back online")
-							.font(.system(size: 13))
-							.foregroundColor(.white)
-							.opacity(0.7)
-					}
-					Button(action: { disconnect() }) {
-						Text("Close")
-							.font(.system(size: 15, weight: .semibold))
-							.foregroundColor(.white)
-							.padding(.horizontal, 20)
-							.frame(minHeight: 44)
-							.background(Color.white.opacity(0.2))
-							.cornerRadius(8)
-					}
-					.padding(.top, 4)
+					.padding(.horizontal, 24)
+					.padding(.vertical, 20)
+					.background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.75)))
 					if settingsStore.showConnectionLog {
 						ConnectionLogPanel()
 					}
