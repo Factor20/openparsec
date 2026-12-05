@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import MetricKit
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -9,6 +10,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 		UTMViewControllerPatches.patchAll()
 		// dont interrupt music / other apps audio, mix instead
 		try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+		MXMetricManager.shared.add(DiagnosticReports.shared)
 		return true
 	}
 
