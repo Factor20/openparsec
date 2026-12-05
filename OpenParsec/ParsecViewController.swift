@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import ParsecSDK
 import QuartzCore
+import GameController
 import os
 
 protocol ParsecPlayground {
@@ -89,7 +90,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	private var keyScrollView: UIScrollView?
 	private var keyBarDone: UIButton?
 	private var panStartOffset: CGPoint = .zero
-	private var keyboardCoversPicture = false
+	private var keyboardCoversPicture: Bool { keyboardHeight > 0 && !pinnedToKeyboard }
 	var onKeyboardVisibilityChanged: ((Bool) -> Void)?
 	var onMenuEdgeSwipe: (() -> Void)?
 	var menuEdgeSwipe: UIScreenEdgePanGestureRecognizer?
@@ -104,6 +105,9 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	override var prefersPointerLocked: Bool {
 		return true
 	}
+
+	var onPointerNotCaptured: (() -> Void)?
+	private var pointerHintShown = false
 
 	override var prefersHomeIndicatorAutoHidden: Bool {
 		return true
@@ -394,6 +398,9 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 			parent.setChildForHomeIndicatorAutoHidden(self)
 			parent.setChildViewControllerForPointerLock(self)
 		}
+		NotificationCenter.default.addObserver(self, selector: #selector(pointerLockMayChange), name: UIPointerLockState.didChangeNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(pointerLockMayChange), name: .GCMouseDidConnect, object: nil)
+		pointerLockMayChange()
 		if keyboardVisible {
 			becomeFirstResponder()
 		}
@@ -415,6 +422,8 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 		NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillShowNotification, object: nil)
 		NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
 		NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
+		NotificationCenter.default.removeObserver(self, name: UIPointerLockState.didChangeNotification, object: nil)
+		NotificationCenter.default.removeObserver(self, name: .GCMouseDidConnect, object: nil)
 	}
 	
 	
@@ -534,7 +543,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 
 	@objc func keyboardWillShow(notification: NSNotification) {
 		if let keyboardFrame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
-			let keyboardFrameInView = view.convert(keyboardFrame, from: nil)
+			let keyboardFrameInView = view.convert(keyboardFrame, from: (view.window?.screen ?? UIScreen.main).coordinateSpace)
 			let scrollFrameInView = scrollView.convert(scrollView.bounds, to: view)
 			let intersection = scrollFrameInView.intersection(keyboardFrameInView)
 			let coversBottomEdge = !intersection.isNull && intersection.maxY >= scrollFrameInView.maxY - 1
@@ -546,9 +555,8 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
             scrollView.contentInset.bottom = height
 
 			if scrollView.zoomScale <= 1.0, let shift = pictureShiftAboveKeyboard(height - accessoryClearBand) {
-				keyboardCoversPicture = false
-				updatePanHandle()
 				pinnedToKeyboard = true
+				updatePanHandle()
 				scrollView.contentInset.top = max(0, -shift)
 				scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: shift), animated: true)
 				onKeyboardVisibilityChanged?(true)
@@ -560,7 +568,6 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 				scrollView.contentInset.top = 0
 				baseY = 0
 			}
-			keyboardCoversPicture = height > 0
 			updatePanHandle()
 			if height > 0 && SettingsHandler.cursorMode == .direct {
 				onKeyboardCoversPicture?()
@@ -650,9 +657,9 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
 	}
 
 	@objc func keyboardWillHide(notification: NSNotification) {
+		let shownHeight = keyboardHeight
 		keyboardHeight = 0.0
         keyboardVisible = false
-		keyboardCoversPicture = false
 		setPanHandleVisible(false)
 		if pinnedToKeyboard {
 			pinnedToKeyboard = false
@@ -671,7 +678,7 @@ class ParsecViewController: UIViewController, UIScrollViewDelegate, ParsecTouchI
         // Automatic scroll down in landscape mode (reverse of show)
         if view.bounds.width > view.bounds.height {
              // We subtract, but clamp to 0 (or valid range)
-			let newOffsetY = max(0, scrollView.contentOffset.y - ((notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue.height ?? 0.0))
+			let newOffsetY = max(0, scrollView.contentOffset.y - shownHeight)
              // Or maybe just clamp to valid range without forcing a subtract?
              // User said "bajar la altura", implying a reverse scroll.
              scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: newOffsetY), animated: true)
@@ -1093,7 +1100,6 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 		if pinnedToKeyboard {
 			pinnedToKeyboard = false
 			scrollView.contentInset.top = 0
-			keyboardCoversPicture = keyboardHeight > 0
 			updatePanHandle()
 		}
 		var newOff = CGPoint(x: contentX * newZoom - anchor.x, y: contentY * newZoom - anchor.y)
@@ -1111,6 +1117,20 @@ extension ParsecViewController: UIGestureRecognizerDelegate {
 			CParsec.sendMousePosition(Int32(cursorContentPos.x), Int32(cursorContentPos.y))
 		}
 		positionCursorOverlay()
+	}
+
+	@objc private func pointerLockMayChange() {
+		DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.checkPointerLock() }
+	}
+
+	private func checkPointerLock() {
+		guard !pointerHintShown, UIDevice.current.userInterfaceIdiom == .pad, GCMouse.current != nil,
+			  let scene = view.window?.windowScene, scene.activationState == .foregroundActive,
+			  view.window?.rootViewController?.presentedViewController == nil,
+			  scene.pointerLockState?.isLocked != true else { return }
+		pointerHintShown = true
+		appNote("[input] mouse connected, pointer not locked")
+		onPointerNotCaptured?()
 	}
 
 	private func clampToContent(_ p: CGPoint) -> CGPoint {
@@ -1379,6 +1399,15 @@ extension ParsecViewController: UIKeyInput, UITextInputTraits {
 
 	override var canBecomeFirstResponder: Bool {
 		return true
+	}
+
+	@discardableResult
+	override func resignFirstResponder() -> Bool {
+		let resigned = super.resignFirstResponder()
+		if resigned {
+			clearToolbarModifiers(sendToHost: ParsecBackgroundManager.shared.hasActiveConnection)
+		}
+		return resigned
 	}
 
 	func insertText(_ text: String) {
