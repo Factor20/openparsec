@@ -45,7 +45,7 @@
 	<string>OpenParsec connects directly to your computers on Wi-Fi to stream their desktop, audio, and controls.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
-		<string>com.aigch.OpenParsec.reconnect</string>
+		<string>com.factor20.openparsec.reconnect</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

@@ -47,7 +47,7 @@ struct ContentView: View {
 			NetworkHandler.clinfo = try? decoder.decode(ClientInfo.self, from: data)
 			if NetworkHandler.clinfo != nil {
 				curView = .main
-				let status = SecItemUpdate([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: GLBDataModel.shared.SessionKeyChainKey] as CFDictionary, [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock] as CFDictionary)
+				let status = SecItemUpdate([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: GLBDataModel.shared.SessionKeyChainKey] as CFDictionary, [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary)
 				if status != errSecSuccess {
 					os_log("%{public}@", "[session] keychain update \(status)")
 				}

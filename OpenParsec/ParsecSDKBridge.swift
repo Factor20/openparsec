@@ -4,8 +4,8 @@ import UIKit
 import MetricKit
 import os
 
-let sdkLog = OSLog(subsystem: "com.aigch.OpenParsec", category: "sdk")
-let appLog = OSLog(subsystem: "com.aigch.OpenParsec", category: "app")
+let sdkLog = OSLog(subsystem: "com.factor20.openparsec", category: "sdk")
+let appLog = OSLog(subsystem: "com.factor20.openparsec", category: "app")
 
 final class DiagnosticReports: NSObject, MXMetricManagerSubscriber {
 	static let shared = DiagnosticReports()
@@ -50,7 +50,17 @@ final class ConnectionLog: ObservableObject {
 		return f
 	}()
 
+	// The log can be shared from Settings, so never keep the Parsec session token in it.
+	static func redact(_ text: String) -> String {
+		var out = text.replacingOccurrences(of: #"(session_id[=:"' ]+)[A-Za-z0-9_\-]+"#, with: "$1<redacted>", options: .regularExpression)
+		if let sid = NetworkHandler.clinfo?.session_id, !sid.isEmpty {
+			out = out.replacingOccurrences(of: sid, with: "<redacted>")
+		}
+		return out
+	}
+
 	func add(_ text: String) {
+		let text = ConnectionLog.redact(text)
 		lock.lock()
 		pending.append((Date(), text))
 		let schedule = !flushScheduled

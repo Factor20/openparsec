@@ -2,23 +2,18 @@
 
 OpenParsec is a simple, open-source Parsec client for iOS/iPadOS written in Swift using the SwiftUI framework and the Parsec SDK. This project is not affiliated with Parsec.
 
-## Downloads
-<p>
-<a href="https://stikstore.app/altdirect/?url=https://github.com/hugeBlack/OpenParsec/releases/download/nightly/altstore.json" target="_blank">
-   <img src="https://raw.githubusercontent.com/StikStore/altdirect/refs/heads/main/assets/png/AltSource_Blue.png" alt="Add AltSource" width="200">
-</a>
-<a href="https://github.com/hugeBlack/OpenParsec/releases/download/nightly/OpenParsec.ipa" target="_blank">
-   <img src="https://raw.githubusercontent.com/StikStore/altdirect/refs/heads/main/assets/png/Download_Blue.png" alt="Download .ipa" width="200">
-</a>
-</p>
+## About this fork
 
-These are nightly builds from main. Tagged versions are on the [Releases](https://github.com/hugeBlack/OpenParsec/releases) page.
+This is Factor20's personal fork of [OpenParsec](https://github.com/NearFrame/OpenParsec) (originally by hugeBlack and contributors), licensed under GPL-3.0 like the original. It is built unsigned for installing with PocketSign.
 
-The .ipa works with AltStore, SideStore, LiveContainer and TrollStore. LiveContainer does not check sources for new builds. For updates, tap install in the source and replace the existing app to get the newest build.
+Changes from upstream (2026-12-06):
+- Bundle identifier is `com.factor20.openparsec`; the upstream signing team was removed.
+- The saved Parsec session token is kept on this device only (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), so it is not copied into backups or to a new phone.
+- The shareable connection log removes the Parsec session token before it is saved.
+- The CI workflow pins every action to a commit SHA, downloads no extra tools, checks the Parsec SDK binary against a known SHA-256, and publishes an unsigned IPA to Releases.
+- The upstream AltStore source files (`altstore.json`, `update_json.py`) were removed.
 
-OpenParsec is built against iOS 14 and later.
-
-OpenParsec will never support App Store distribution as it bundles the Parsec SDK, which can't be redistributed under App Store policies.
+Security review notes: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 ## Touch Control
 Touch modes can be set in Settings or the stream menu. Touchpad moves the cursor like a laptop trackpad, Direct clicks where the finger lands.

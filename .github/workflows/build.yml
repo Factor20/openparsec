@@ -1,14 +1,18 @@
-name: Xcode - Build
+name: Build unsigned IPA
+
+# Builds an unsigned OpenParsec.ipa for PocketSign to re-sign.
+# Hardened compared to upstream: third-party actions are pinned to commit SHAs,
+# no tools are downloaded at build time, the Parsec SDK binary is checked against
+# a known hash, and the workflow token can only write releases on main.
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      release__nightly:
-        description: Create a nightly release
-        type: boolean
-        required: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,138 +20,84 @@ concurrency:
 
 jobs:
   build:
-    name: Build using xcodebuild command
     runs-on: macos-latest
-    env:
-      scheme: OpenParsec
-      archive_path: archive
+    timeout-minutes: 45
     outputs:
-      scheme: ${{ steps.scheme.outputs.scheme }}
-      archive_path: ${{ env.archive_path }}
-
+      version: ${{ steps.meta.outputs.version }}
+      build: ${{ steps.meta.outputs.build }}
     steps:
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.2"
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           submodules: recursive
-      - name: Set Scheme
-        id: scheme
-        run: |
-          if [ $scheme = default ]
-          then
-            scheme_list=$(xcodebuild -list -json | tr -d "\n")
-            scheme=$(echo $scheme_list | ruby -e "require 'json'; puts JSON.parse(STDIN.gets)['project']['targets'][0]")
-            echo Using default scheme: $scheme
-          else
-            echo Using configured scheme: $scheme
-          fi
-          echo "scheme=$scheme" >> $GITHUB_OUTPUT
-      - name: Set filetype_parameter
-        id: filetype_parameter
-        run: |
-          filetype_parameter=`ls -A | grep -i \\.xcworkspace\$ && echo workspace || echo project`
-          echo "filetype_parameter=$filetype_parameter" >> $GITHUB_OUTPUT
-      - name: Set file_to_build
-        id: file_to_build
-        run: |
-          file_to_build=`ls -A | grep -i \\.xcworkspace\$ || ls -A | grep -i \\.xcodeproj\$`
-          file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
-          echo "file_to_build=$file_to_build" >> $GITHUB_OUTPUT
-      - name: Set Build Number
-        run: /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" OpenParsec/Info.plist
-      - name: Archive
-        env:
-          scheme: ${{ steps.scheme.outputs.scheme }}
-          filetype_parameter: ${{ steps.filetype_parameter.outputs.filetype_parameter }}
-          file_to_build: ${{ steps.file_to_build.outputs.file_to_build }}
-        run: xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO | xcpretty && exit ${PIPESTATUS[0]}
-      - name: Tar Build Artifact
-        run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
-      - name: Upload a Build Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.archive_path }}.xcarchive.tar
-          path: ${{ env.archive_path }}.xcarchive.tar
+          persist-credentials: false
 
-  package:
-    name: Create fake-signed ipa
+      # Parsec SDK 6.0 for iOS, as published by Parsec in parsec-cloud/parsec-sdk (2021-04-29).
+      # Same git blob (7793be4c...) as the copies kept in independent forks of that repo.
+      - name: Verify Parsec SDK binary
+        run: |
+          expected=2ef504fa2aad5e23a615c5f0d2d440a3102fe5dd34b471c700e08acf492e4603
+          actual=$(shasum -a 256 Frameworks/ParsecSDK.framework/ParsecSDK | cut -d' ' -f1)
+          echo "ParsecSDK sha256: $actual"
+          test "$actual" = "$expected"
+
+      - name: Select Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+
+      - name: Set build number
+        id: meta
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" OpenParsec/Info.plist
+          echo "version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' OpenParsec/Info.plist)" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project OpenParsec.xcodeproj -scheme OpenParsec \
+            -sdk iphoneos -arch arm64 -configuration Release \
+            -archivePath build/OpenParsec \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            | tail -n 200
+
+      - name: Package IPA
+        run: |
+          mkdir -p out/Payload
+          cp -R build/OpenParsec.xcarchive/Products/Applications/OpenParsec.app out/Payload/
+          cd out
+          zip -qry OpenParsec.ipa Payload -x "._*" -x ".DS_Store"
+          shasum -a 256 OpenParsec.ipa | tee OpenParsec.ipa.sha256
+          stat -f '%z bytes' OpenParsec.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: OpenParsec-ipa
+          path: |
+            out/OpenParsec.ipa
+            out/OpenParsec.ipa.sha256
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
     runs-on: ubuntu-latest
-    needs: [build]
-    env:
-      scheme: ${{ needs.build.outputs.scheme }}
-      archive_path: ${{ needs.build.outputs.archive_path }}
-    outputs:
-      artifact: ${{ env.scheme }}.ipa
-
-    steps:
-      - name: Download a Build Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ env.archive_path }}.xcarchive.tar
-      - name: Extract Build Artifact
-        run: tar -xf "$archive_path.xcarchive.tar"
-      - name: Install ldid
-        run: |
-          if [ `uname -s` = "Linux" ]; then
-            curl -sSL -o /usr/local/bin/ldid "${{ github.server_url }}/ProcursusTeam/ldid/releases/latest/download/ldid_linux_`uname -m`"
-            chmod +x /usr/local/bin/ldid
-          elif [ `uname -s` = "Darwin" ]; then
-            brew install ldid
-          else
-            exit 1
-          fi
-      - name: Fakesign
-        run: |
-          find "$archive_path.xcarchive/Products/Applications/$scheme.app" -type d -path '*/Frameworks/*.framework' -exec ldid -S \{\} \;
-          ldid -S "$archive_path.xcarchive/Products/Applications/$scheme.app"
-      - name: Create IPA
-        run: |
-          mv "$archive_path.xcarchive/Products/Applications" Payload
-          zip -r "$scheme.ipa" "Payload" -x "._*" -x ".DS_Store" -x "__MACOSX"
-      - name: Upload a Build Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.scheme }}.ipa
-          path: ${{ env.scheme }}.ipa
-
-  release__nightly:
-    name: Nightly Release
     permissions:
       contents: write
-    if: inputs.release__nightly || github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    needs: [package]
-    concurrency:
-      group: release__nightly
-      cancel-in-progress: true
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Download a Build Artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: ${{ needs.package.outputs.artifact }}
-      - name: Update AltStore source
-        id: update_source
+          name: OpenParsec-ipa
+      - name: Publish release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NIGHTLY_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
-          commit_sha: ${{ env.COMMIT_SHA }}
-          commit_msg: ${{ env.COMMIT_MSG }}
-          BUILD_NUMBER: ${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build.outputs.version }}-${{ needs.build.outputs.build }}
         run: |
-          python update_json.py
-      - name: Nightly Release
-        uses: andelf/nightly-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          body: |
-            This is a nightly release [created automatically with GitHub Actions workflow](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}).
-          files: |
-            ${{ needs.package.outputs.artifact }}
-            altstore.json
+          gh release create "$TAG" OpenParsec.ipa OpenParsec.ipa.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OpenParsec $TAG (unsigned)" \
+            --notes "Unsigned build of $GITHUB_SHA for PocketSign. sha256: $(cut -d' ' -f1 OpenParsec.ipa.sha256)"
